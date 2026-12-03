@@ -121,11 +121,12 @@ class ScreenCaptureForegroundService : Service() {
                         val w = image.width
                         val h = image.height
                         val brightness = try { averageLuminancePercent(image) } catch (_: Exception) { null }
+                        val slotSummary = try { analyzeTroopBar(image) } catch (_: Exception) { " Analisis slot belum tersedia." }
                         image.close()
                         val now = android.os.SystemClock.elapsedRealtime()
                         if (now - lastReportAt >= 5000L) {
-                            val visualInfo = brightness?.let { " Kecerahan rata-rata sampel: ${it}%." } ?: ""
-                            report("SESI AKTIF: frame diproses, resolusi ${w} × ${h}.${visualInfo} Ini diagnostik visual dasar, belum mengenali pasukan atau markas.")
+                            val visualInfo = brightness?.let { " Kecerahan rata-rata: ${it}%." } ?: ""
+                            report("SESI AKTIF: frame ${w} × ${h} diproses.${visualInfo}${slotSummary}")
                             lastReportAt = now
                         }
                     } else {
@@ -145,6 +146,35 @@ class ScreenCaptureForegroundService : Service() {
             stopSelf()
         }
         return START_NOT_STICKY
+    }
+
+    // Convert the current MediaProjection frame to a bitmap and extract visual features
+    // from candidate troop-bar cells. This is visual diagnostics only, not troop-name OCR
+    // or game input.
+    private fun analyzeTroopBar(image: android.media.Image): String {
+        val plane = image.planes.firstOrNull() ?: return " Slot pasukan: frame tidak memiliki plane."
+        val buffer = plane.buffer.duplicate()
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        if (pixelStride < 4 || rowStride <= 0) return " Slot pasukan: format frame tidak didukung."
+        val rowPaddingPixels = (rowStride - pixelStride * image.width).coerceAtLeast(0) / pixelStride
+        val paddedWidth = image.width + rowPaddingPixels
+        val padded = Bitmap.createBitmap(paddedWidth, image.height, Bitmap.Config.ARGB_8888)
+        buffer.rewind()
+        padded.copyPixelsFromBuffer(buffer)
+        val bitmap = if (paddedWidth == image.width) padded else
+            Bitmap.createBitmap(padded, 0, 0, image.width, image.height)
+        if (bitmap !== padded) padded.recycle()
+        return try {
+            val slots = TroopSlotAnalyzer.analyze(bitmap, 12)
+            if (slots.isEmpty()) " Slot pasukan: area belum terbaca."
+            else {
+                val active = slots.count { it.brightnessVariance > 180f || it.edgeDensity > 0.12f }
+                " Analisis visual: ${slots.size} area kandidat bar bawah; ${active} area memiliki detail visual. Belum mengidentifikasi nama/jumlah pasukan."
+            }
+        } finally {
+            bitmap.recycle()
+        }
     }
 
     // Sample pixels directly from the RGBA frame to verify that image content is readable.
