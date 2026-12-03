@@ -13,9 +13,7 @@ import kotlin.math.abs
 
 /**
  * First-stage troop-bar locator.
- *
- * It samples evenly spaced candidate cells in the lower HUD and computes visual
- * descriptors for later template matching. It does NOT identify troop names,
+ * Computes visual descriptors for candidate cells; it does not identify troops,
  * infer reliable quantities, or perform game input.
  */
 object TroopSlotAnalyzer {
@@ -29,11 +27,6 @@ object TroopSlotAnalyzer {
         val brightnessVariance: Float
     )
 
-    /**
-     * CoC's troop deployment bar is normally near the bottom of the battle HUD.
-     * slotCount is deliberately supplied by the caller until dynamic slot-boundary
-     * detection and troop-icon classification are implemented.
-     */
     fun analyze(bitmap: Bitmap, slotCount: Int = 12): List<SlotFeature> {
         if (bitmap.isRecycled || bitmap.width < 100 || bitmap.height < 100) return emptyList()
         val count = slotCount.coerceIn(1, 20)
@@ -48,14 +41,13 @@ object TroopSlotAnalyzer {
         return (0 until count).mapNotNull { index ->
             val x0 = left + usableWidth * index / count
             val x1 = left + usableWidth * (index + 1) / count
-            val bounds = Rect(x0, top, x1, bottom)
-            describe(bitmap, index, bounds)
+            describe(bitmap, index, Rect(x0, top, x1, bottom))
         }
     }
 
     private fun describe(bitmap: Bitmap, index: Int, rect: Rect): SlotFeature? {
-        val stepX = ((rect.width()) / 18).coerceAtLeast(1)
-        val stepY = ((rect.height()) / 12).coerceAtLeast(1)
+        val stepX = (rect.width() / 18).coerceAtLeast(1)
+        val stepY = (rect.height() / 12).coerceAtLeast(1)
         var red = 0L
         var green = 0L
         var blue = 0L
@@ -72,7 +64,7 @@ object TroopSlotAnalyzer {
                 val r = (pixel shr 16) and 0xff
                 val g = (pixel shr 8) and 0xff
                 val b = pixel and 0xff
-                val luminance = (r * 0.299 + g * 0.587 + b * 0.114)
+                val luminance = r * 0.299 + g * 0.587 + b * 0.114
                 red += r
                 green += g
                 blue += b
@@ -84,10 +76,10 @@ object TroopSlotAnalyzer {
                 val ny = (y + stepY).coerceAtMost(rect.bottom - 1)
                 val px = bitmap.getPixel(nx, y)
                 val py = bitmap.getPixel(x, ny)
-                val lx = (((px shr 16) and 0xff) * 0.299 +
-                    ((px shr 8) and 0xff) * 0.587 + (px and 0xff) * 0.114)
-                val ly = (((py shr 16) and 0xff) * 0.299 +
-                    ((py shr 8) and 0xff) * 0.587 + (py and 0xff) * 0.114)
+                val lx = ((px shr 16) and 0xff) * 0.299 +
+                    ((px shr 8) and 0xff) * 0.587 + (px and 0xff) * 0.114
+                val ly = ((py shr 16) and 0xff) * 0.299 +
+                    ((py shr 8) and 0xff) * 0.587 + (py and 0xff) * 0.114
                 if (abs(luminance - lx) > 28 || abs(luminance - ly) > 28) edges++
                 comparisons += 2
                 x += stepX
@@ -99,7 +91,7 @@ object TroopSlotAnalyzer {
         val variance = (brightnessSquared / samples - mean * mean).coerceAtLeast(0.0)
         return SlotFeature(
             index = index,
-            bounds = bounds,
+            bounds = rect,
             meanRed = (red / samples).toInt(),
             meanGreen = (green / samples).toInt(),
             meanBlue = (blue / samples).toInt(),
