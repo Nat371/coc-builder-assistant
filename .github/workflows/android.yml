@@ -30,6 +30,18 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
       - name: Extract Android source
         run: unzip -o CoCBuilderAssistant-Android-Source.zip -d android-source
+      - name: Inspect existing main screen controls (non-destructive)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("android-source/coc-builder-assistant/app/src/main/java")
+          for p in root.rglob("*.kt"):
+              if "Activity" in p.name:
+                  print(f"\\n===== {p} =====")
+                  lines = p.read_text(encoding="utf-8").splitlines()
+                  for i, line in enumerate(lines, 1):
+                      print(f"{i:04d}: {line}")
+          PY
       - name: Add Accessibility Start Stop scaffold
         run: python3 scripts/install_auto_attack_scaffold.py
       - name: Install Accessibility UI inspector prototype
