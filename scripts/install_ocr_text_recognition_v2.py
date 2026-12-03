@@ -24,11 +24,12 @@ if "com.google.mlkit.vision.text.TextRecognition" not in s:
 old = """                        val w = image.width
                         val h = image.height
                         val brightness = try { averageLuminancePercent(image) } catch (_: Exception) { null }
+                        val slotSummary = try { analyzeTroopBar(image) } catch (_: Exception) { " Analisis slot belum tersedia." }
                         image.close()
                         val now = android.os.SystemClock.elapsedRealtime()
                         if (now - lastReportAt >= 5000L) {
-                            val visualInfo = brightness?.let { " Kecerahan rata-rata sampel: ${it}%." } ?: ""
-                            report("SESI AKTIF: frame diproses, resolusi ${w} × ${h}.${visualInfo} Ini diagnostik visual dasar, belum mengenali pasukan atau markas.")
+                            val visualInfo = brightness?.let { " Kecerahan rata-rata: ${it}%." } ?: ""
+                            report("SESI AKTIF: frame ${w} × ${h} diproses.${visualInfo}${slotSummary}")
                             lastReportAt = now
                         }"""
 new = """                        val w = image.width
@@ -36,18 +37,19 @@ new = """                        val w = image.width
                         val now = android.os.SystemClock.elapsedRealtime()
                         if (now - lastReportAt >= 5000L) {
                             lastReportAt = now
+                            val brightness = try { averageLuminancePercent(image) } catch (_: Exception) { null }
+                            val slotSummary = try { analyzeTroopBar(image) } catch (_: Exception) { " Analisis slot belum tersedia." }
                             val bitmap = try { bitmapFromImage(image) } catch (_: Exception) { null }
                             image.close()
                             if (bitmap == null) {
-                                report("Frame diterima (${w} × ${h}), tetapi konversi gambar untuk OCR gagal.")
+                                val visualInfo = brightness?.let { " Kecerahan rata-rata: ${it}%." } ?: ""
+                                report("Frame diterima (${w} × ${h}).${visualInfo}${slotSummary} OCR: konversi gambar gagal.")
                             } else {
                                 TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
                                     .process(InputImage.fromBitmap(bitmap, 0))
                                     .addOnSuccessListener { result ->
                                         val recognized = result.text.trim().replace(Regex("\\\\s+"), " ").take(350)
                                         val normalized = recognized.lowercase().replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\\\s+"), " ").trim()
-                                        // The preparation screen often shows a countdown and "Percepat Tentara".
-                                        // These are OCR signals from the captured frame, not the overlay's foreground package.
                                         val hasBattleCountdown = listOf(
                                             "pertempuran dimulai dalam", "pertempuran dimulai", "battle starts in",
                                             "battle begins in", "attack begins in", "serangan dimulai dalam"
@@ -67,12 +69,7 @@ new = """                        val w = image.width
                                             "stars", "pembela", "penyerang"
                                         ).any { normalized.contains(it) }
                                         val isBattleHud = hasBattleTimer && hasBattleProgress
-                                        val isSearchMenu = listOf("pemain tunggal", "single player", "cari lawan tanding", "mencari lawan", "cari lawan", "multiplayer", "bonus bintang").any { normalized.contains(it) } ||
-                                            (normalized.contains("berande") && normalized.contains("awaw")) ||
-                                            (normalized.contains("beranda") && normalized.contains("awaw")) ||
-                                            (normalized.contains("berande") && normalized.contains("lawan")) ||
-                                            (normalized.contains("beranda") && normalized.contains("lawan")) ||
-                                            (normalized.contains("mencai") && normalized.contains("lawa"))
+                                        val isSearchMenu = listOf("pemain tunggal", "single player", "cari lawan tanding", "mencari lawan", "cari lawan", "multiplayer", "bonus bintang").any { normalized.contains(it) }
                                         val screenState = when {
                                             listOf("return home", "kembali ke beranda", "kembali ke desa", "victory", "kemenangan", "defeat", "kekalahan").any { normalized.contains(it) } -> "KEMUNGKINAN HASIL PERTEMPURAN"
                                             isAttackPreparation -> "KEMUNGKINAN PERSIAPAN SERANGAN"
@@ -82,17 +79,19 @@ new = """                        val w = image.width
                                             recognized.isBlank() -> "TEKS TIDAK TERBACA"
                                             else -> "LAYAR BELUM DIKLASIFIKASIKAN"
                                         }
-                                        report("OCR: $screenState; resolusi ${w} × ${h}. Teks: ${if (recognized.isBlank()) "belum ada teks terbaca" else recognized}")
+                                        val visualInfo = brightness?.let { " Kecerahan: ${it}%." } ?: ""
+                                        report("OCR: ${screenState}; resolusi ${w} × ${h}.${visualInfo}${slotSummary} Teks: ${if (recognized.isBlank()) "belum ada teks terbaca" else recognized}")
                                         bitmap.recycle()
                                     }
                                     .addOnFailureListener { error ->
-                                        report("OCR gagal: ${error.javaClass.simpleName}: ${error.message ?: "tanpa detail"}")
+                                        report("OCR gagal: ${error.javaClass.simpleName}: ${error.message ?: "tanpa detail"}${slotSummary}")
                                         bitmap.recycle()
                                     }
                             }
                         } else {
                             image.close()
                         }"""
+
 if old in s:
     s = s.replace(old, new, 1)
 elif "TextRecognition.getClient" not in s:
